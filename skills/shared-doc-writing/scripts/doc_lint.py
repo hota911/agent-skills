@@ -77,7 +77,6 @@ QUOTED_SPAN_RE = re.compile(
 JP_PAREN_RE = re.compile(r"\uff08[^\uff09\n]+\uff09")
 PROSE_DASH_RE = re.compile(r"(?:\u2014|\u2015)+")
 BOLD_SPAN_RE = re.compile(r"\*\*([^*\n]+)\*\*")
-OPENING_BOLD_LABEL_RE = re.compile(r"^\s*[-*]\s+\*\*([^\n*]{1,20})\*\*\s*[\uff1a:]")
 BULLET_LINE_RE = re.compile(r"^(\s*)([-*])\s+\S")
 ORDERED_LIST_PREFIX_RE = re.compile(r"^\s*\d+\.\s+")
 BULLET_PREFIX_RE = re.compile(r"^\s*[-*]\s+")
@@ -214,7 +213,6 @@ def lint_markdown(
     fence_char = ""
     fence_len = 0
     in_html_comment = False
-    seen_section_heading = False
     in_appendix = False
     prev_was_blank_or_indented_code = True
     in_list_context = False
@@ -289,10 +287,8 @@ def lint_markdown(
         if m_heading:
             hashes, title = m_heading.group(1), m_heading.group(2).strip()
             level = len(hashes)
-            if level >= 2:
-                seen_section_heading = True
-                if level == 2:
-                    in_appendix = bool(APPENDIX_HEADING_RE.match(title))
+            if level == 2:
+                in_appendix = bool(APPENDIX_HEADING_RE.match(title))
             title_clean = strip_inline_syntax(title)
             title_unquoted = QUOTED_SPAN_RE.sub(" ", title_clean)
             if "、" in title_clean:
@@ -343,18 +339,6 @@ def lint_markdown(
         is_table_line = stripped.startswith("|") and "|" in stripped[1:]
         if not in_appendix and not re.fullmatch(r"[-*_]{3,}", stripped):
             body_chunks.append(strip_inline_syntax(raw))
-
-        # Opening-only rule: metadata list labels should not be bold.
-        if not seen_section_heading and OPENING_BOLD_LABEL_RE.match(raw):
-            findings.append(
-                Finding(
-                    rule="opening-bold-label",
-                    severity="error",
-                    line=line_no,
-                    message="冒頭の案内項目名は用語定義ではないため太字にせず、全角コロンでつなぐ（例：- 対象：…）。",
-                    excerpt=_truncate(raw),
-                )
-            )
 
         clean_no_code = INLINE_CODE_RE.sub(" ", raw)
         if has_broken_bold_punct(clean_no_code):

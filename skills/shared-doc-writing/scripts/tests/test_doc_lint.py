@@ -111,19 +111,6 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
             [("prose-dash", 3), ("broken-bold-punct", 4), ("broken-bold-punct", 5)],
         )
 
-    def test_opening_bold_label_only_flagged_before_first_section(self) -> None:
-        doc = """# 設計案
-
-- **対象**：開発チーム
-
-## 用語
-
-- **ストック型**：更新し続ける文書。
-"""
-        findings = doc_lint.lint_markdown(doc, doc_kind="auto")
-        rules = [(f.rule, f.line) for f in findings]
-        self.assertEqual(rules, [("opening-bold-label", 3)])
-
     def test_blank_line_between_simple_bullets_flagged(self) -> None:
         doc = """# 箇条書きの検証
 
