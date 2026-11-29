@@ -98,3 +98,68 @@ are interleaved. In plan mode, the skill respects the host's read-only restricti
 See [interaction patterns](skills/delegated-work/references/interaction-patterns.md),
 [attribution](skills/delegated-work/THIRD_PARTY_NOTICES.md), and
 [evaluation scenarios](skills/delegated-work/evals/evals.json).
+
+## Shared Doc Writing
+
+`shared-doc-writing` は、長い規範をエージェントの暗記だけで守らせる代わりに、**執筆前ゲート・機械表層チェック・独立コンテキストの初見読者レビュー**の 3 層で文書の品質を保つ仕組みである。
+
+```mermaid
+flowchart LR
+  A["1. 執筆前ゲート<br/>5点ブリーフ・骨子合意"] --> B["本文を執筆・編集"]
+  B --> C["2. 機械表層チェック<br/>doc_lint.py / PostToolUse フック"]
+  C -->|表層エラー| B
+  C -->|重要文書| D["3. 初見読者レビュー<br/>doc_review.py + review-rubric.md"]
+  D -->|No 項目を修正| E["全体整合して確定"]
+```
+
+| 層 | 使うもの | 役割 |
+| --- | --- | --- |
+| 1. 執筆前ゲート | [SKILL.md](skills/shared-doc-writing/SKILL.md) / [logic.md](skills/shared-doc-writing/references/logic.md) | 書く前に読者・役割・主題・目標規定文・未確定事項を揃え、依頼者しか知らない値の捏造を防ぐ。論証・MECE・対称性・文と記法を定める |
+| 2. 機械表層チェック | [doc_lint.py](skills/shared-doc-writing/scripts/doc_lint.py) | 意味判断の要らない表層（見出しの読点、CommonMark で壊れる太字、1 行箇条書き間の不要な空行、作業経緯表現、見出し章番号・長い文の警告）を Python 標準ライブラリのみで検査する。`--doc-kind read-through` で長さ目安、`--doc-kind reference` で「未確認」の残留を追加検査する |
+| 3. 独立初見レビュー | [doc_review.py](skills/shared-doc-writing/scripts/doc_review.py) / [review-rubric.md](skills/shared-doc-writing/references/review-rubric.md) | 執筆時の会話履歴と元メモを遮断し、対象文書と 8 項目の Yes/No ルーブリックだけを独立コンテキストへ渡して点検する（冒頭 30 秒・初出定義・捏造・確かさ・付録分離・論理順・読み手配慮・全体整合） |
+
+### 使い方
+
+単体の表層チェックと独立レビュー用プロンプトの生成（ホストのサブエージェントへ渡す場合）は、どちらも外部依存なしで動く。
+
+```bash
+# 表層チェック（通読文書なら --doc-kind read-through、README・仕様なら reference）
+python3 skills/shared-doc-writing/scripts/doc_lint.py path/to/doc.md --doc-kind read-through
+
+# 会話履歴を遮断したレビュー用プロンプトを出力（サブエージェントへそのまま渡せる）
+python3 skills/shared-doc-writing/scripts/doc_review.py path/to/doc.md \
+  --audience "決裁者" --purpose "導入方式の判断" --print-prompt
+
+# 外部モデル CLI へ渡す（ツール名はハードコードせず --cmd または SHARED_DOC_REVIEW_CMD で指定）
+python3 skills/shared-doc-writing/scripts/doc_review.py path/to/doc.md \
+  --audience "専門家" --cmd "my-reviewer-cli -p={prompt}"
+```
+
+`doc_review.py` は本文をランダム接尾辞つきの `<document_xxxxxxxx>` タグで囲み、本文中の閉じタグやプレースホルダによる境界崩れを防ぐ。複数コマンドへの自動フォールバックは、機微文書が意図しないモデルへ渡らないよう `--allow-fallback` を明示したときだけ有効になる。
+
+Claude Code の `PostToolUse` フックとして編集時に表層チェックを自動実行する場合は、`.claude/settings.json` に次を登録する（`Edit` 時は編集箇所の前後 1 行のみ、`Write` 時は文書全体を通知し、Frontmatter に `doc_lint: skip` を書いた文書は除外する）。
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /path/to/shared-doc-writing/scripts/doc_lint.py --claude-hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+スクリプトの単体テストは標準の `unittest` で実行できる。
+
+```bash
+python3 -m unittest discover -s skills/shared-doc-writing/scripts/tests -v
+```
