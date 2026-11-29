@@ -75,7 +75,6 @@ QUOTED_SPAN_RE = re.compile(
     r"\u300c[^\u300d\n]+\u300d|\u300e[^\u300f\n]+\u300f|\"[^\"\n]+\""
 )
 JP_PAREN_RE = re.compile(r"\uff08[^\uff09\n]+\uff09")
-PROSE_DASH_RE = re.compile(r"(?:\u2014|\u2015)+")
 BOLD_SPAN_RE = re.compile(r"\*\*([^*\n]+)\*\*")
 BULLET_LINE_RE = re.compile(r"^(\s*)([-*])\s+\S")
 ORDERED_LIST_PREFIX_RE = re.compile(r"^\s*\d+\.\s+")
@@ -83,19 +82,7 @@ BULLET_PREFIX_RE = re.compile(r"^\s*[-*]\s+")
 APPENDIX_HEADING_RE = re.compile(r"^(?:\u4ed8\u9332|Appendix)\b", re.IGNORECASE)
 JP_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
-BANNED_PATTERNS: tuple[tuple[re.Pattern[str], str, str], ...] = (
-    (
-        re.compile(r"正面から(?:扱|見|書|立|回収)"),
-        "正面から〜",
-        "姿勢の宣言を削り、対象だけを述べる",
-    ),
-    (re.compile(r"に他ならない"), "〜に他ならない", "空虚な強調を削り、言い切る"),
-    (re.compile(r"多角的に"), "多角的に", "空虚な形容を削り、何を見たかを具体的に書く"),
-    (re.compile(r"包括的に"), "包括的に", "空虚な形容を削り、範囲を具体的に書く"),
-    (re.compile(r"総合的に"), "総合的に", "空虚な形容を削り、判断軸を具体的に書く"),
-    (re.compile(r"深掘り[すし]"), "深掘りする", "空虚な動詞を具体的な行動に言い換える"),
-    (re.compile(r"掘り下げて"), "掘り下げる", "空虚な動詞を具体的な行動に言い換える"),
-    (re.compile(r"言語化[すし]"), "言語化する", "空虚な動詞を具体的な内容に言い換える"),
+PROCESS_HISTORY_PATTERNS: tuple[tuple[re.Pattern[str], str, str], ...] = (
     (re.compile(r"相談した結果"), "相談した結果", "作業の時系列を削り、決まった事実だけを書く"),
     (
         re.compile(r"(?:調査したところ|調べてみたところ)"),
@@ -311,24 +298,14 @@ def lint_markdown(
                         excerpt=_truncate(raw),
                     )
                 )
-            if JP_CHAR_RE.search(title_unquoted) and PROSE_DASH_RE.search(title_unquoted):
-                findings.append(
-                    Finding(
-                        rule="prose-dash",
-                        severity="error",
-                        line=line_no,
-                        message="日本語の見出しにダッシュ（— / ―）を使わない。",
-                        excerpt=_truncate(raw),
-                    )
-                )
-            for pattern, label, hint in BANNED_PATTERNS:
+            for pattern, label, hint in PROCESS_HISTORY_PATTERNS:
                 if pattern.search(title_unquoted):
                     findings.append(
                         Finding(
-                            rule="banned-filler",
+                            rule="process-history",
                             severity="error",
                             line=line_no,
-                            message=f"避ける言い回し「{label}」が見出しにある。{hint}。",
+                            message=f"作業経緯表現「{label}」が見出しにある。{hint}。",
                             excerpt=_truncate(raw),
                         )
                     )
@@ -355,25 +332,14 @@ def lint_markdown(
         clean_prose = strip_inline_syntax(raw)
         clean_unquoted = QUOTED_SPAN_RE.sub(" ", clean_prose)
 
-        if not is_table_line and JP_CHAR_RE.search(clean_unquoted) and PROSE_DASH_RE.search(clean_unquoted):
-            findings.append(
-                Finding(
-                    rule="prose-dash",
-                    severity="error",
-                    line=line_no,
-                    message="日本語の地の文にダッシュ（— / ― / ——）を使わない。括弧（）か句読点での分割に改める。",
-                    excerpt=_truncate(raw),
-                )
-            )
-
-        for pattern, label, hint in BANNED_PATTERNS:
+        for pattern, label, hint in PROCESS_HISTORY_PATTERNS:
             if pattern.search(clean_unquoted):
                 findings.append(
                     Finding(
-                        rule="banned-filler",
+                        rule="process-history",
                         severity="error",
                         line=line_no,
-                        message=f"避ける言い回し「{label}」がある。{hint}。",
+                        message=f"作業経緯表現「{label}」がある。{hint}。",
                         excerpt=_truncate(raw),
                     )
                 )

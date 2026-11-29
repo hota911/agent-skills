@@ -65,7 +65,7 @@
     },
     {
       "name": "shared-doc-writing",
-      "description": "他人に読ませて反応を得るための共有文書（検討案・設計案・提案・調査結果・PR 説明・Notion / Google Docs・README・仕様・参照資料）を書く・直すときの考え方。言語に依らず、書き始める前に決めること、冒頭に置くもの、指摘が返る形、確かさの書き分け、一覧と文の使い分け、推敲、共有メッセージを定める。場面に応じて references/logic.md、references/japanese-prose.md、references/updating.md、references/pull-request.md、references/sources.md を読む。単体で入れても壊れる参照は無い。Partly derived from k16shikano's gist (used with permission).",
+      "description": "他人に読ませて反応を得るための共有文書（検討案・設計案・提案・調査結果・PR 説明・Notion / Google Docs・README・仕様・参照資料）を書く・直すときの考え方。言語に依らず、書き始める前に決めること、冒頭に置くもの、指摘が返る形、確かさの書き分け、一覧と文の使い分け、推敲、共有メッセージを定める。場面に応じて references/logic.md、references/updating.md、references/pull-request.md、references/review-rubric.md、references/sources.md を読み、scripts/doc_lint.py と scripts/doc_review.py で点検できる。単体で入れても壊れる参照は無い。Partly derived from k16shikano's gist (used with permission).",
       "source": "./",
       "strict": false,
       "skills": [

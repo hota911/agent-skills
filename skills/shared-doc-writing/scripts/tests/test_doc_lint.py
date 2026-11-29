@@ -83,7 +83,7 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         self.assertIn(("heading-number", 3), rules)
         self.assertIn(("heading-number", 5), rules)
         self.assertIn(("heading-comma", 5), rules)
-        self.assertIn(("banned-filler", 13), rules)
+        self.assertIn(("process-history", 13), rules)
         # heading-number is advisory (warning) so long structured docs can opt in.
         self.assertTrue(
             all(f.severity == "warning" for f in findings if f.rule == "heading-number")
@@ -94,21 +94,19 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         self.assertNotIn(9, flagged_lines)
         self.assertNotIn(11, flagged_lines)
 
-    def test_prose_dash_and_broken_bold_punct(self) -> None:
+    def test_broken_bold_punct(self) -> None:
         doc = """# 見出し
 
-本文で——ダッシュ——を使う。
 これは**「引用」**である。
 これは**本当に？**です。
 正しい書き方は「**中身**」である。
-引用符の「——」や『——』は指摘しない。
-範囲の en ダッシュ 10–20 は許可する。
+- **対象**：冒頭の太字ラベルも許可する。
 """
         findings = doc_lint.lint_markdown(doc, doc_kind="auto")
         rules = [(f.rule, f.line) for f in findings]
         self.assertEqual(
             rules,
-            [("prose-dash", 3), ("broken-bold-punct", 4), ("broken-bold-punct", 5)],
+            [("broken-bold-punct", 3), ("broken-bold-punct", 4)],
         )
 
     def test_blank_line_between_simple_bullets_flagged(self) -> None:
@@ -125,14 +123,14 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         rules = [(f.rule, f.line) for f in findings]
         self.assertEqual(rules, [("blank-line-in-list", 6)])
 
-    def test_banned_filler_and_process_history_skip_quotes_code_and_html_comments(self) -> None:
+    def test_process_history_skips_quotes_code_and_html_comments(self) -> None:
         doc = """# 報告
 
 ## 概要
 
-相談した結果、この課題を正面から扱うことにした。
-調査したところ、多角的に分析する必要がある。
-引用符の「相談した結果」や『多角的に』や "調査したところ" は対象外。
+相談した結果、方式Bに決めた。
+調査したところ、遅延の原因はキャッシュだった。
+引用符の「相談した結果」や『調べてみたところ』や "調査したところ" は対象外。
 インラインコードの `相談した結果` も対象外。
 
     相談した結果、4スペース字下げコードブロック内は対象外。
@@ -143,10 +141,8 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
 """
         findings = doc_lint.lint_markdown(doc, doc_kind="auto")
         self.assertEqual([(f.rule, f.line) for f in findings], [
-            ("banned-filler", 5),
-            ("banned-filler", 5),
-            ("banned-filler", 6),
-            ("banned-filler", 6),
+            ("process-history", 5),
+            ("process-history", 6),
         ])
 
     def test_unverified_marker_only_checked_in_reference_kind(self) -> None:
