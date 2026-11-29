@@ -309,9 +309,9 @@ def lint_markdown(
                 findings.append(
                     Finding(
                         rule="heading-number",
-                        severity="error",
+                        severity="warning",
                         line=line_no,
-                        message="節見出しに章番号を付けない（節の増減で番号参照が壊れるため、節名で参照する）。",
+                        message="節見出しに章番号がある。節の増減で番号や参照がずれやすいため、長い章で位置を示す目的でなければ節名のみを検討する（付ける場合は編集時に必ず振り直す）。",
                         excerpt=_truncate(raw),
                     )
                 )

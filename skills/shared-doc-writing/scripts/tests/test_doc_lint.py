@@ -84,6 +84,10 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         self.assertIn(("heading-number", 5), rules)
         self.assertIn(("heading-comma", 5), rules)
         self.assertIn(("banned-filler", 13), rules)
+        # heading-number is advisory (warning) so long structured docs can opt in.
+        self.assertTrue(
+            all(f.severity == "warning" for f in findings if f.rule == "heading-number")
+        )
         # Non-chapter numeric headings must not be flagged.
         flagged_lines = {f.line for f in findings if f.rule == "heading-number"}
         self.assertNotIn(7, flagged_lines)
