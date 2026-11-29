@@ -70,7 +70,21 @@
       "strict": false,
       "skills": [
         "./skills/shared-doc-writing"
-      ]
+      ],
+      "hooks": {
+        "PostToolUse": [
+          {
+            "matcher": "Edit|Write|MultiEdit",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/skills/shared-doc-writing/scripts/doc_lint.py\" --claude-hook",
+                "timeout": 15
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

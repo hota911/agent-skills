@@ -137,7 +137,14 @@ python3 skills/shared-doc-writing/scripts/doc_review.py path/to/doc.md \
 
 `doc_review.py` は本文をランダム接尾辞つきの `<document_xxxxxxxx>` タグで囲み、本文中の閉じタグやプレースホルダによる境界崩れを防ぐ。複数コマンドへの自動フォールバックは、機微文書が意図しないモデルへ渡らないよう `--allow-fallback` を明示したときだけ有効になる。
 
-Claude Code の `PostToolUse` フックとして編集時に表層チェックを自動実行する場合は、`.claude/settings.json` に次を登録する（`Edit` 時は編集箇所の前後 1 行のみ、`Write` 時は文書全体を通知し、Frontmatter に `doc_lint: skip` を書いた文書は除外する）。
+Claude Code ではマーケットプレイスからプラグインとしてインストールすると、スキル本体と `PostToolUse` 表層チェックフック（`doc_lint.py --claude-hook`）がまとめて有効になる。
+
+```text
+/plugin marketplace add hota911/agent-skills
+/plugin install shared-doc-writing@hota911-agent-skills
+```
+
+フックを手動で `.claude/settings.json` へ登録したい場合は、次を追加する（`Edit` 時は編集箇所の前後 1 行のみ、`Write` 時は文書全体を通知し、Frontmatter に `doc_lint: skip` を書いた文書は除外する）。
 
 ```json
 {
