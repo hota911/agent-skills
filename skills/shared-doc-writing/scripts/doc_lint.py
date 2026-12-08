@@ -30,8 +30,9 @@ Hook configuration example (.claude/settings.json):
     }
   }
 
-Frontmatter opt-out (for logs, raw notes, or generated files):
-  Add `doc_lint: skip` as a top-level YAML frontmatter key.
+Frontmatter opt-out / opt-in:
+  - `doc_lint: skip` (or `doc_type: flow|raw`, `type: log|todo|journal`) skips linting.
+  - `doc_lint: on` forces linting even when the file has flow/log frontmatter or a log/todo filename.
 """
 
 from __future__ import annotations
@@ -57,8 +58,14 @@ READ_THROUGH_WORD_LIMIT = 1250
 LONG_SENTENCE_CHAR_LIMIT = 140
 LONG_SENTENCE_WITH_COMMAS_CHAR_LIMIT = 90
 LONG_SENTENCE_COMMA_LIMIT = 5
+LONG_SENTENCE_CLAUSE_COMMA_MIN = 3
+MIN_JP_CHARS_FOR_SENTENCE_CHECK = 15
+MIN_JP_RATIO_FOR_SENTENCE_CHECK = 0.25
 
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
+HOOK_SKIP_FILENAMES = frozenset({"todo.md", "todo.agent.md", "pomodoro.md", "log.md", "changelog.md"})
+HOOK_SKIP_SUFFIXES = (".log.md", "-daily.md", "-mentions.md")
+HOOK_SKIP_DIRNAMES = frozenset({"logs", "journal", "raw", "scratch", "scratchpad"})
 
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 # Require explicit delimiter after digits (e.g. "1. ", "2-1 ") or "第1章" so headings
@@ -75,12 +82,16 @@ QUOTED_SPAN_RE = re.compile(
     r"\u300c[^\u300d\n]+\u300d|\u300e[^\u300f\n]+\u300f|\"[^\"\n]+\""
 )
 JP_PAREN_RE = re.compile(r"\uff08[^\uff09\n]+\uff09")
+ASCII_PAREN_RE = re.compile(r"\([^)\n]+\)")
 BOLD_SPAN_RE = re.compile(r"\*\*([^*\n]+)\*\*")
 BULLET_LINE_RE = re.compile(r"^(\s*)([-*])\s+\S")
 ORDERED_LIST_PREFIX_RE = re.compile(r"^\s*\d+\.\s+")
 BULLET_PREFIX_RE = re.compile(r"^\s*[-*]\s+")
 APPENDIX_HEADING_RE = re.compile(r"^(?:\u4ed8\u9332|Appendix)\b", re.IGNORECASE)
 JP_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+HIRAGANA_RE = re.compile(r"[\u3040-\u309f]$")
+CLAUSE_KANJI_ENDINGS = ("場合", "結果", "一方", "限り", "段階", "時点", "状態", "理由", "前提", "際")
+SENTENCE_SPLIT_RE = re.compile(r"(?<=。)|(?<=[.!?])\s+(?=[A-Z\"'`(\u3000-\u9fff])")
 
 PROCESS_HISTORY_PATTERNS: tuple[tuple[re.Pattern[str], str, str], ...] = (
     (re.compile(r"相談した結果"), "相談した結果", "作業の時系列を削り、決まった事実だけを書く"),
@@ -96,6 +107,10 @@ UNVERIFIED_MARKERS: tuple[str, ...] = (
     "確かめていない",
     "検証していない",
 )
+# Exclude meta-instructions that explain how to use unverified markers in rulebooks.
+META_UNVERIFIED_RE = re.compile(
+    r"未確認と(?:記す|記し|書く|書き|して|する)|未確認の(?:記述|まま)|事実未確認の可能性|(?:確かめていない|検証していない)こと"
+)
 
 
 @dataclass(frozen=True)
@@ -110,6 +125,7 @@ class Finding:
 @dataclass(frozen=True)
 class Frontmatter:
     skip: bool
+    force_lint: bool
     body_start_line: int
 
 
@@ -121,13 +137,16 @@ def parse_frontmatter(lines: list[str]) -> Frontmatter:
     as having no frontmatter so body checks still run.
     """
     if not lines or lines[0].strip() != "---":
-        return Frontmatter(skip=False, body_start_line=1)
+        return Frontmatter(skip=False, force_lint=False, body_start_line=1)
 
-    skip = False
+    explicit_skip = False
+    auto_skip = False
+    force_lint = False
     for idx in range(1, len(lines)):
         raw = lines[idx]
         if raw.strip() == "---":
-            return Frontmatter(skip=skip, body_start_line=idx + 2)
+            skip = explicit_skip or (auto_skip and not force_lint)
+            return Frontmatter(skip=skip, force_lint=force_lint, body_start_line=idx + 2)
         # Skip indented lines (nested YAML maps/lists) and comments.
         if not raw or raw[0].isspace() or raw.lstrip().startswith("#"):
             continue
@@ -135,10 +154,26 @@ def parse_frontmatter(lines: list[str]) -> Frontmatter:
         if not sep:
             continue
         # Strip optional inline comment outside quotes.
-        value = rest.split("#", 1)[0].strip().strip("'\"")
-        if key.strip() == "doc_lint" and value.lower() in ("skip", "ignore", "off", "false"):
-            skip = True
-    return Frontmatter(skip=False, body_start_line=1)
+        k = key.strip()
+        value = rest.split("#", 1)[0].strip().strip("'\"").lower()
+        if k == "doc_lint":
+            if value in ("skip", "ignore", "off", "false"):
+                explicit_skip = True
+            elif value in ("on", "true", "force"):
+                force_lint = True
+        elif k == "doc_type" and value in ("flow", "raw"):
+            auto_skip = True
+        elif k == "type" and value in ("log", "todo", "journal"):
+            auto_skip = True
+    return Frontmatter(skip=False, force_lint=False, body_start_line=1)
+
+
+def should_skip_hook_path(target: Path) -> bool:
+    """Return True for logs, TODO lists, journals, and scratch files in PostToolUse hook mode."""
+    name_lower = target.name.lower()
+    if name_lower in HOOK_SKIP_FILENAMES or name_lower.endswith(HOOK_SKIP_SUFFIXES):
+        return True
+    return any(part.lower() in HOOK_SKIP_DIRNAMES for part in target.parts[:-1])
 
 
 def _is_unicode_punct_or_symbol(ch: str) -> bool:
@@ -173,6 +208,62 @@ def strip_inline_syntax(text: str) -> str:
     no_code = INLINE_CODE_RE.sub(" ", text)
     no_links = MD_LINK_RE.sub(r"\1", no_code)
     return URL_RE.sub(" ", no_links)
+
+
+def _strip_parens(text: str) -> str:
+    return ASCII_PAREN_RE.sub("", JP_PAREN_RE.sub("", text))
+
+
+def _count_comma_kinds(sentence_no_parens: str) -> tuple[int, int, int]:
+    """Return (total_commas, clause_commas, noun_commas) for a Japanese sentence."""
+    parts = sentence_no_parens.split("、")
+    if len(parts) <= 1:
+        return (0, 0, 0)
+    clause_commas = 0
+    noun_commas = 0
+    for seg in parts[:-1]:
+        trimmed = seg.rstrip()
+        if not trimmed:
+            continue
+        if HIRAGANA_RE.search(trimmed) or trimmed.endswith(CLAUSE_KANJI_ENDINGS):
+            clause_commas += 1
+        else:
+            noun_commas += 1
+    return (len(parts) - 1, clause_commas, noun_commas)
+
+
+def _is_overlong_japanese_sentence(sentence: str) -> tuple[bool, int]:
+    """Check whether `sentence` is a Japanese sakamogi-type long sentence candidate.
+
+    Returns (is_flagged, commas_outside_parens). Skips mixed-language English sentences
+    that merely quote a short Japanese label, and skips flat noun catalogs (`A、B、C、D`).
+    """
+    compact = re.sub(r"\s+", "", sentence)
+    if not compact:
+        return (False, 0)
+    jp_count = len(JP_CHAR_RE.findall(compact))
+    if jp_count < MIN_JP_CHARS_FOR_SENTENCE_CHECK:
+        return (False, 0)
+    if jp_count / len(compact) < MIN_JP_RATIO_FOR_SENTENCE_CHECK:
+        return (False, 0)
+
+    no_parens = _strip_parens(sentence)
+    total_commas, clause_commas, noun_commas = _count_comma_kinds(no_parens)
+
+    if len(sentence) > LONG_SENTENCE_CHAR_LIMIT:
+        # Exempt flat item catalogs (e.g. schema column lists) with at most 1 topic comma.
+        if clause_commas <= 1 and noun_commas >= 3:
+            return (False, total_commas)
+        return (True, total_commas)
+
+    if (
+        len(sentence) >= LONG_SENTENCE_WITH_COMMAS_CHAR_LIMIT
+        and total_commas >= LONG_SENTENCE_COMMA_LIMIT
+        and clause_commas >= LONG_SENTENCE_CLAUSE_COMMA_MIN
+    ):
+        return (True, total_commas)
+
+    return (False, total_commas)
 
 
 def _truncate(text: str, limit: int = 60) -> str:
@@ -278,7 +369,8 @@ def lint_markdown(
                 in_appendix = bool(APPENDIX_HEADING_RE.match(title))
             title_clean = strip_inline_syntax(title)
             title_unquoted = QUOTED_SPAN_RE.sub(" ", title_clean)
-            if "、" in title_clean:
+            title_core = _strip_parens(title_unquoted)
+            if "、" in title_core:
                 findings.append(
                     Finding(
                         rule="heading-comma",
@@ -324,7 +416,10 @@ def lint_markdown(
                     rule="broken-bold-punct",
                     severity="error",
                     line=line_no,
-                    message="太字の ** の内側に全角約物が接すると CommonMark で壊れる。括弧の外に出す（例：「**中身**」）。",
+                    message=(
+                        "太字の ** の内側に全角約物が接して直後に文字が続くと CommonMark で壊れる。"
+                        "約物を ** の外に出すか（例：「**中身**」・**見出し**。）、閉じ ** の直後に空白を入れる。"
+                    ),
                     excerpt=_truncate(raw),
                 )
             )
@@ -345,8 +440,9 @@ def lint_markdown(
                 )
 
         if check_unverified:
+            unverified_target = META_UNVERIFIED_RE.sub(" ", clean_unquoted)
             for marker in UNVERIFIED_MARKERS:
-                if marker in clean_unquoted:
+                if marker in unverified_target:
                     findings.append(
                         Finding(
                             rule="unverified-in-stock",
@@ -365,15 +461,12 @@ def lint_markdown(
         if not is_table_line:
             sentence_source = ORDERED_LIST_PREFIX_RE.sub("", BULLET_PREFIX_RE.sub("", clean_prose))
             if JP_CHAR_RE.search(sentence_source):
-                for sentence in re.split(r"(?<=。)", sentence_source):
+                for sentence in SENTENCE_SPLIT_RE.split(sentence_source):
                     s = sentence.strip()
-                    if not s or not JP_CHAR_RE.search(s):
+                    if not s:
                         continue
-                    commas_outside_parens = JP_PAREN_RE.sub("", s).count("、")
-                    if len(s) > LONG_SENTENCE_CHAR_LIMIT or (
-                        len(s) >= LONG_SENTENCE_WITH_COMMAS_CHAR_LIMIT
-                        and commas_outside_parens >= LONG_SENTENCE_COMMA_LIMIT
-                    ):
+                    flagged, commas_outside_parens = _is_overlong_japanese_sentence(s)
+                    if flagged:
                         findings.append(
                             Finding(
                                 rule="long-sentence",
@@ -505,6 +598,10 @@ def run_claude_hook() -> int:
     except (OSError, UnicodeDecodeError) as exc:
         print(f"doc_lint hook error: failed to read {target}: {exc}", file=sys.stderr)
         return 1
+
+    fm = parse_frontmatter(text.splitlines())
+    if fm.skip or (not fm.force_lint and should_skip_hook_path(target)):
+        return 0
 
     findings = lint_markdown(text, doc_kind="auto")
 
