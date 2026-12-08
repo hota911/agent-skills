@@ -53,6 +53,8 @@ class TestDocReview(unittest.TestCase):
         self.assertEqual(attr_name, "draft &quot;quoted&quot;.md")
         self.assertIn(f"</{tag}>", prompt)
         self.assertNotIn(f"</{tag}>", "本文に </document> や <rubric> が含まれる。")
+        self.assertIn("リンク先の別ファイルや外部資料は開かず", prompt)
+        self.assertIn("文体の好みや些末な言い換えではなく", prompt)
 
     def test_single_pass_placeholder_does_not_expand_document_content(self) -> None:
         py = shlex.quote(sys.executable)

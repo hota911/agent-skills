@@ -62,6 +62,40 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         findings = doc_lint.lint_markdown(doc, doc_kind="read-through")
         self.assertEqual(findings, [])
 
+    def test_mixed_english_and_japanese_labels_has_no_false_long_sentence(self) -> None:
+        doc = """# Subagent Brief
+
+Before editing, read the repository's AGENTS.md (root) and project docs, keep user notes untouched, and verify every changed file before opening a draft pull request in the 「作業メモ」 directory.
+
+- Checkbox 「全市場」 adds a summary row. When turned on, include total figures across all segments and keep badge 「未決」 visible until reviewed by the team lead.
+"""
+        findings = doc_lint.lint_markdown(doc, doc_kind="auto")
+        self.assertEqual(findings, [])
+
+    def test_flat_noun_enumerations_do_not_trigger_long_sentence(self) -> None:
+        doc = """# スキーマと出典
+
+README、仕様、設計の文書、コードのコメントのように残り続けるものに「確かめていない」と書くと、マージ後も「著者は中身が正しいかを知らない」と言い続けることになり、確かめる手間を読者に回す。
+
+比べる列は、得意先、納入先、ユーザ、品目、品名、規格、注文番号、受注日、希望納期、確定納期、出荷予定日、受注数、単位、単価、金額、摘要の16項目である。
+
+根拠は、総務省「税金の控除について」、国税庁「控除の計算と手続き」、国税庁「基礎控除と所得控除」、自治体「申請の手引き」、財務省「税制改正の概要」である。
+"""
+        findings = doc_lint.lint_markdown(doc, doc_kind="auto")
+        self.assertEqual(findings, [])
+
+    def test_heading_comma_ignores_parenthetical_metadata_and_quotes(self) -> None:
+        doc = """# シミュレーションのモック案（たたき台、2026-12-04）
+
+## 時間料金とパック（ミニバン、税込）
+
+## 講演「その構成図に、AIエージェントは描かれていますか」
+
+## 明細を足す、分ける、外す決まり
+"""
+        findings = doc_lint.lint_markdown(doc, doc_kind="auto")
+        self.assertEqual([(f.rule, f.line) for f in findings], [("heading-comma", 7)])
+
     def test_heading_comma_chapter_number_and_heading_banned_phrase(self) -> None:
         doc = """# タイトル、読点あり
 
@@ -149,9 +183,12 @@ Use the `--strict` flag — it catches warnings in CI as well as errors without 
         doc = """# 運用手順
 
 この設定値は未確認である。
+執筆中に根拠の不足が分かったら、追加で確かめるか、未確認と記す。
+マージされて残り続ける文書とコードには、未確認の記述を置かない。
+確かめたことと確かめていないことの区別を保つ。
 """
         ref_findings = doc_lint.lint_markdown(doc, doc_kind="reference")
-        self.assertEqual([f.rule for f in ref_findings], ["unverified-in-stock"])
+        self.assertEqual([(f.rule, f.line) for f in ref_findings], [("unverified-in-stock", 3)])
 
         auto_findings = doc_lint.lint_markdown(doc, doc_kind="auto")
         self.assertEqual(auto_findings, [])
@@ -224,6 +261,28 @@ title: unclosed
 """
         self.assertEqual([f.rule for f in doc_lint.lint_markdown(unclosed, doc_kind="auto")], ["heading-number"])
 
+        flow_doc = """---
+doc_type: flow
+---
+## 1. 相談した結果、決めた
+"""
+        self.assertEqual(doc_lint.lint_markdown(flow_doc, doc_kind="auto"), [])
+
+        log_doc = """---
+type: log
+---
+## 2026-12-01、変更の記録
+"""
+        self.assertEqual(doc_lint.lint_markdown(log_doc, doc_kind="auto"), [])
+
+        forced_flow_doc = """---
+doc_type: flow
+doc_lint: on
+---
+## 1. 背景
+"""
+        self.assertEqual([f.rule for f in doc_lint.lint_markdown(forced_flow_doc, doc_kind="auto")], ["heading-number"])
+
 
 class TestDocLintHookAndCLI(unittest.TestCase):
     def test_claude_hook_write_edit_scoping_and_invalid_json(self) -> None:
@@ -274,6 +333,33 @@ class TestDocLintHookAndCLI(unittest.TestCase):
             )
             self.assertEqual(bad_json.returncode, 1)
             self.assertIn("invalid JSON", bad_json.stderr)
+
+            # Hook skips operational logs, TODO lists, and scratchpad files unless doc_lint: on.
+            for rel_skip in ("TODO.md", "AGENTS.log.md", "logs/2026-12-01.md", "scratchpad/brief.md"):
+                skip_path = base / rel_skip
+                skip_path.parent.mkdir(parents=True, exist_ok=True)
+                skip_path.write_text("# 悪い、見出し\n\n相談した結果、決めた。\n", encoding="utf-8")
+                skip_res = subprocess.run(
+                    [sys.executable, str(script), "--claude-hook"],
+                    input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(skip_path)}}),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(skip_res.returncode, 0)
+                self.assertEqual(skip_res.stdout.strip(), "", msg=f"expected hook skip for {rel_skip}")
+
+            forced_todo = base / "TODO.md"
+            forced_todo.write_text("---\ndoc_lint: on\n---\n# 悪い、見出し\n", encoding="utf-8")
+            forced_res = subprocess.run(
+                [sys.executable, str(script), "--claude-hook"],
+                input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(forced_todo)}}),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(forced_res.returncode, 0)
+            self.assertIn("heading-comma", forced_res.stdout)
 
     def test_cli_exit_codes_for_warning_vs_error_and_strict(self) -> None:
         script = SCRIPTS_DIR / "doc_lint.py"

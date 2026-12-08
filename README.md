@@ -105,7 +105,7 @@ See [interaction patterns](skills/delegated-work/references/interaction-patterns
 
 ```mermaid
 flowchart LR
-  A["1. 執筆前ゲート<br/>5点ブリーフ・骨子合意"] --> B["本文を執筆・編集"]
+  A["1. 執筆前ゲート<br/>5点確認・骨子合意またはたたき台"] --> B["本文を執筆・編集"]
   B --> C["2. 機械表層チェック<br/>doc_lint.py / PostToolUse フック"]
   C -->|表層エラー| B
   C -->|重要文書| D["3. 初見読者レビュー<br/>doc_review.py + review-rubric.md"]
@@ -114,9 +114,9 @@ flowchart LR
 
 | 層 | 使うもの | 役割 |
 | --- | --- | --- |
-| 1. 執筆前ゲート | [SKILL.md](skills/shared-doc-writing/SKILL.md) / [logic.md](skills/shared-doc-writing/references/logic.md) | 書く前に読者・役割・主題・目標規定文・未確定事項を揃え、依頼者しか知らない値の捏造を防ぐ。論証・MECE・対称性・文と記法を定める |
-| 2. 機械表層チェック | [doc_lint.py](skills/shared-doc-writing/scripts/doc_lint.py) | 意味判断の要らない表層（見出しの読点、CommonMark で壊れる太字、1 行箇条書き間の不要な空行、作業経緯表現、見出し章番号・長い文の警告）を Python 標準ライブラリのみで検査する。`--doc-kind read-through` で長さ目安、`--doc-kind reference` で「未確認」の残留を追加検査する |
-| 3. 独立初見レビュー | [doc_review.py](skills/shared-doc-writing/scripts/doc_review.py) / [review-rubric.md](skills/shared-doc-writing/references/review-rubric.md) | 執筆時の会話履歴と元メモを遮断し、対象文書と 8 項目の Yes/No ルーブリックだけを独立コンテキストへ渡して点検する（冒頭 30 秒・初出定義・捏造・確かさ・付録分離・論理順・読み手配慮・全体整合） |
+| 1. 執筆前ゲート | [SKILL.md](skills/shared-doc-writing/SKILL.md) / [logic.md](skills/shared-doc-writing/references/logic.md) | 書く前に読者・役割・主題・目標規定文・確かさを揃え、依頼の固まり具合に応じて骨子合意とたたき台先行を切り替える。依頼者しか知らない値の捏造と過剰な基礎用語定義・穴埋め欄を防ぐ |
+| 2. 機械表層チェック | [doc_lint.py](skills/shared-doc-writing/scripts/doc_lint.py) | 意味判断の要らない表層（見出しの括弧外読点、CommonMark で壊れる太字、1 行箇条書き間の不要な空行、作業経緯表現、見出し章番号・逆茂木候補の長文警告）を Python 標準ライブラリのみで検査する。`--doc-kind read-through` で長さ目安、`--doc-kind reference` で「未確認」の残留を追加検査する |
+| 3. 独立初見レビュー | [doc_review.py](skills/shared-doc-writing/scripts/doc_review.py) / [review-rubric.md](skills/shared-doc-writing/references/review-rubric.md) | 執筆時の会話履歴・元メモ・別ファイル参照を遮断し、対象文書と 8 項目の Yes/No ルーブリックだけを独立コンテキストへ渡して明確な欠陥のみを点検する（冒頭 30 秒・初出定義・捏造・確かさ・付録分離・論理順・読み手配慮・全体整合） |
 
 ### 使い方
 
@@ -144,7 +144,7 @@ Claude Code ではマーケットプレイスからプラグインとしてイ�
 /plugin install shared-doc-writing@hota911-agent-skills
 ```
 
-フックを手動で `.claude/settings.json` へ登録したい場合は、次を追加する（`Edit` 時は編集箇所の前後 1 行のみ、`Write` 時は文書全体を通知し、Frontmatter に `doc_lint: skip` を書いた文書は除外する）。
+フックを手動で `.claude/settings.json` へ登録したい場合は、次を追加する（`Edit` 時は編集箇所の前後 1 行のみ、`Write` 時は文書全体を通知し、Frontmatter の `doc_lint: skip`・`doc_type: flow|raw`・`type: log|todo|journal` およびログ・TODO・scratchpad パスは自動除外する。`doc_lint: on` で強制検査できる）。
 
 ```json
 {
